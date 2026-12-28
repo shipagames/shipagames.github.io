@@ -1,0 +1,64 @@
+name: Publish SHIPA GAMES
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: shipagames-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Import the verified public site snapshot once
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f site/index.html ]; then
+            upstream="$RUNNER_TEMP/shipa-public-source"
+            git init "$upstream"
+            git -C "$upstream" fetch --depth=1 https://github.com/recovery-kz/shipa-games.git 9af6dabd4b916d152dba2a9914dd58843b8d57f2
+            mkdir -p site
+            git -C "$upstream" archive FETCH_HEAD:docs | tar -x -C site
+            python3 - <<'PY'
+          from pathlib import Path
+          old = 'https://recovery-kz.github.io/shipa-games/'
+          new = 'https://shipagames.github.io/'
+          for path in Path('site').glob('*.html'):
+              html = path.read_text(encoding='utf-8')
+              html = html.replace(f'href="{old}kara-dala/"', 'href="kara-dala/"')
+              html = html.replace(old + 'media/og.jpg', new + 'media/og.jpg')
+              path.write_text(html, encoding='utf-8')
+          PY
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add site
+            git commit -m 'Migrate public SHIPA GAMES site and demo'
+            git push origin HEAD:main
+          fi
+          test -s site/index.html
+          test -s site/game-kara-dala.html
+          test -s site/privacy.html
+          test -s site/kara-dala/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish site
+        id: deployment
+        uses: actions/deploy-pages@v4
